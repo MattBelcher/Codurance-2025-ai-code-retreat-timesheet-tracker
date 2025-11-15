@@ -46,10 +46,13 @@ const App: React.FC = () => {
   const [error, setError] = useState<string>('');
   const [totalHours, setTotalHours] = useState<number>(0);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const [overtimeData, setOvertimeData] = useState<any>(null);
+  const [overtimeNotification, setOvertimeNotification] = useState<any>(null);
   
 
   useEffect(() => {
     loadData();
+    loadOvertimeData();
     
     // Side effect: modifying global state
     (window as any).globalState.currentUser = currentUser;
@@ -93,6 +96,28 @@ const App: React.FC = () => {
     }
   };
   
+  const loadOvertimeData = async () => {
+    try {
+      const weekStr = selectedWeek.toISOString().split('T')[0];
+      const [overtimeRes, notificationRes] = await Promise.all([
+        fetch(`${(window as any).apiBaseUrl}/overtime?employee=${currentUser}&week=${weekStr}`),
+        fetch(`${(window as any).apiBaseUrl}/overtime/notification?employee=${currentUser}&week=${weekStr}`)
+      ]);
+      
+      if (overtimeRes.ok) {
+        const overtime = await overtimeRes.json();
+        setOvertimeData(overtime);
+      }
+      
+      if (notificationRes.ok) {
+        const notification = await notificationRes.json();
+        setOvertimeNotification(notification.hasNotification ? notification : null);
+      }
+    } catch (err: any) {
+      console.error('Failed to load overtime data:', err);
+    }
+  };
+  
   // Business logic in presentation layer
   const calculateEntryHours = (start: string, end: string): number => {
     const startDate = new Date(start);
@@ -118,6 +143,7 @@ const App: React.FC = () => {
       
       if (response.ok) {
         loadData(); // Reload all data instead of updating state
+        loadOvertimeData(); // Reload overtime data
       } else {
         setError('Failed to create time entry');
       }
@@ -183,10 +209,103 @@ const App: React.FC = () => {
           onSubmit={submitTimesheet}
         />
         
-        {/* Inline calculations */}
-        <p>Total Hours: {Math.round(totalHours * 100) / 100} / 40.0</p>
-        {totalHours > 40 && (
-          <p style={{color: 'orange'}}>⚠️ Overtime: {(totalHours - 40).toFixed(2)} hours</p>
+        {/* Overtime Notification */}
+        {overtimeNotification && (
+          <div style={{
+            padding: '15px',
+            marginBottom: '20px',
+            borderRadius: '6px',
+            backgroundColor: overtimeNotification.severity === 'exceeded' ? '#fee' : '#fff3cd',
+            border: `2px solid ${overtimeNotification.severity === 'exceeded' ? '#f00' : '#ffc107'}`,
+            color: overtimeNotification.severity === 'exceeded' ? '#721c24' : '#856404'
+          }}>
+            <strong>
+              {overtimeNotification.severity === 'exceeded' ? '⚠️ OVERTIME EXCEEDED' : '⚠️ OVERTIME WARNING'}
+            </strong>
+            <p style={{margin: '5px 0 0 0'}}>{overtimeNotification.message}</p>
+          </div>
+        )}
+        
+        {/* Overtime Breakdown */}
+        {overtimeData && (
+          <div style={{
+            padding: '20px',
+            marginBottom: '20px',
+            backgroundColor: '#f8f9fa',
+            borderRadius: '8px',
+            border: '1px solid #dee2e6'
+          }}>
+            <h3 style={{marginTop: 0, color: '#333'}}>Weekly Hours Breakdown</h3>
+            <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px'}}>
+              <div>
+                <div style={{fontSize: '12px', color: '#666', marginBottom: '5px'}}>Total Hours</div>
+                <div style={{fontSize: '24px', fontWeight: 'bold', color: '#333'}}>
+                  {overtimeData.totalHours.toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <div style={{fontSize: '12px', color: '#666', marginBottom: '5px'}}>Regular Hours</div>
+                <div style={{fontSize: '24px', fontWeight: 'bold', color: '#28a745'}}>
+                  {overtimeData.regularHours.toFixed(2)} / 40
+                </div>
+              </div>
+              {overtimeData.overtimeHours > 0 && (
+                <div>
+                  <div style={{fontSize: '12px', color: '#666', marginBottom: '5px'}}>Overtime Hours</div>
+                  <div style={{fontSize: '24px', fontWeight: 'bold', color: '#dc3545'}}>
+                    {overtimeData.overtimeHours.toFixed(2)}
+                  </div>
+                </div>
+              )}
+            </div>
+            
+            {overtimeData.overtimeHours > 0 && (
+              <div style={{
+                marginTop: '20px',
+                padding: '15px',
+                backgroundColor: '#fff',
+                borderRadius: '6px',
+                border: '1px solid #dc3545'
+              }}>
+                <h4 style={{marginTop: 0, color: '#dc3545'}}>Overtime Pay Calculation</h4>
+                <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '14px'}}>
+                  <div>
+                    <span style={{color: '#666'}}>Regular Pay:</span>
+                    <span style={{float: 'right', fontWeight: 'bold'}}>
+                      ${overtimeData.regularPay.toFixed(2)}
+                    </span>
+                  </div>
+                  <div>
+                    <span style={{color: '#666'}}>Overtime Pay (1.5x):</span>
+                    <span style={{float: 'right', fontWeight: 'bold', color: '#dc3545'}}>
+                      ${overtimeData.overtimePay.toFixed(2)}
+                    </span>
+                  </div>
+                  <div style={{
+                    gridColumn: '1 / -1',
+                    paddingTop: '10px',
+                    borderTop: '2px solid #dee2e6',
+                    marginTop: '10px'
+                  }}>
+                    <span style={{color: '#666', fontSize: '16px'}}>Total Pay:</span>
+                    <span style={{float: 'right', fontWeight: 'bold', fontSize: '18px', color: '#28a745'}}>
+                      ${overtimeData.totalPay.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        
+        {/* Fallback display if overtime data not loaded */}
+        {!overtimeData && (
+          <>
+            <p>Total Hours: {Math.round(totalHours * 100) / 100} / 40.0</p>
+            {totalHours > 40 && (
+              <p style={{color: 'orange'}}>⚠️ Overtime: {(totalHours - 40).toFixed(2)} hours</p>
+            )}
+          </>
         )}
       </div>
       

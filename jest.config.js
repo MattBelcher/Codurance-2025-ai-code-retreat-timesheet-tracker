@@ -1,10 +1,12 @@
 module.exports = {
+  preset: 'ts-jest',
   testEnvironment: 'node',
   roots: ['<rootDir>/tests'],
   testMatch: ['**/*.test.js'],
   collectCoverageFrom: [
     'server.js',
     'public/app.js',
+    'src/**/*.ts',
     '!**/node_modules/**'
   ],
   coverageThreshold: {
@@ -16,5 +18,9 @@ module.exports = {
     }
   },
   // Intentionally low coverage threshold for legacy code challenge
-  setupFilesAfterEnv: []
+  setupFilesAfterEnv: [],
+  transform: {
+    '^.+\\.tsx?$': 'ts-jest'
+  },
+  moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json']
 };

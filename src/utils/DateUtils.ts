@@ -1,5 +1,5 @@
 
-import * as moment from 'moment';
+import moment from 'moment';
 
 
 export class DateUtils {
@@ -72,7 +72,11 @@ export function isValidTimeEntry(start: string, end: string): boolean {
     return false;
   }
   
-  // Bug: doesn't check if end is after start
+  // Validate that end time is after start time to prevent negative hours
+  if (!endMoment.isAfter(startMoment)) {
+    return false;
+  }
+  
   return true;
 }
 

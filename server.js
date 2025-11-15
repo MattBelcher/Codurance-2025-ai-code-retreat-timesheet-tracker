@@ -132,41 +132,82 @@ function seedData() {
 
 
 
-// Get time entries with SQL injection vulnerability
+// Get time entries - Fixed SQL injection and improved date handling
 app.get('/api/timeentries', (req, res) => {
   const { employee, week } = req.query;
   
-  // No input validation
-  let query = `SELECT * FROM time_entries WHERE employee_id = '${employee}'`;
-  
-  if (week) {
-    // Bug: improper date handling
-    const weekDate = new Date(week);
-    const startOfWeek = new Date(weekDate.getFullYear(), weekDate.getMonth(), weekDate.getDate() - weekDate.getDay());
-    const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(endOfWeek.getDate() + 6);
-    
-    query += ` AND start_time >= '${startOfWeek.toISOString()}' AND start_time <= '${endOfWeek.toISOString()}'`;
+  if (!employee) {
+    return res.status(400).json({ error: 'Employee parameter is required' });
   }
   
-  db.all(query, (err, rows) => {
+  let query = 'SELECT * FROM time_entries WHERE employee_id = ?';
+  const params = [employee];
+  
+  if (week) {
+    try {
+      const weekDate = new Date(week);
+      if (isNaN(weekDate.getTime())) {
+        return res.status(400).json({ error: 'Invalid week date format' });
+      }
+      
+      // Calculate week boundaries (Sunday to Saturday)
+      const startOfWeek = new Date(weekDate);
+      startOfWeek.setDate(weekDate.getDate() - weekDate.getDay()); // Go back to Sunday
+      startOfWeek.setUTCHours(0, 0, 0, 0);
+      
+      const endOfWeek = new Date(startOfWeek);
+      endOfWeek.setDate(startOfWeek.getDate() + 6); // Add 6 days to get Saturday
+      endOfWeek.setUTCHours(23, 59, 59, 999); // Include entire end day
+      
+      // Use string comparison for date portion - SQLite stores ISO strings
+      // Extract date part using substr for reliable comparison
+      const startDateStr = startOfWeek.toISOString().split('T')[0];
+      const endDateStr = endOfWeek.toISOString().split('T')[0];
+      
+      query += ' AND substr(start_time, 1, 10) >= ? AND substr(start_time, 1, 10) <= ?';
+      params.push(startDateStr, endDateStr);
+    } catch (error) {
+      return res.status(400).json({ error: 'Invalid week date' });
+    }
+  }
+  
+  query += ' ORDER BY start_time DESC';
+  
+  db.all(query, params, (err, rows) => {
     if (err) {
       console.error('Query error:', err);
       res.status(500).json({ error: 'Database error' });
     } else {
-      res.json(rows);
+      // Log for debugging
+      console.log(`Returning ${rows ? rows.length : 0} entries for employee ${employee}${week ? ` for week ${week}` : ''}`);
+      res.json(rows || []);
     }
   });
 });
 
-// Create time entry without proper validation
+// Create time entry with validation
 app.post('/api/timeentries', (req, res) => {
   const { employeeId, projectId, startTime, endTime, description, billableHours } = req.body;
   
-  // Business logic in controller
+  // Validate required fields
+  if (!employeeId || !projectId || !startTime || !endTime) {
+    return res.status(400).json({ error: 'Missing required fields: employeeId, projectId, startTime, endTime' });
+  }
+  
+  // Validate dates
   const startDate = new Date(startTime);
   const endDate = new Date(endTime);
-  const calculatedHours = (endDate - startDate) / (1000 * 60 * 60); // Bug: can be negative
+  
+  if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+    return res.status(400).json({ error: 'Invalid date format' });
+  }
+  
+  // Validate end time is after start time
+  if (endDate <= startDate) {
+    return res.status(400).json({ error: 'End time must be after start time' });
+  }
+  
+  const calculatedHours = (endDate - startDate) / (1000 * 60 * 60);
   
   const query = `
     INSERT INTO time_entries 
@@ -176,10 +217,10 @@ app.post('/api/timeentries', (req, res) => {
   
   const now = new Date().toISOString();
   
-  db.run(query, [employeeId, projectId, startTime, endTime, description, billableHours || 0, now, now], function(err) {
+  db.run(query, [employeeId, projectId, startTime, endTime, description || '', billableHours || 0, now, now], function(err) {
     if (err) {
       console.error('Insert error:', err);
-      res.status(400).json({ error: 'Failed to create time entry' });
+      res.status(400).json({ error: `Failed to create time entry: ${err.message}` });
     } else {
       res.json({ success: true, id: this.lastID });
     }

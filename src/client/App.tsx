@@ -62,24 +62,37 @@ const App: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-     
-      const [entriesRes, projectsRes, employeesRes] = await Promise.all([
-        fetch(`${(window as any).apiBaseUrl}/timeentries?employee=${currentUser}&week=${selectedWeek.toISOString()}`),
-        fetch(`${(window as any).apiBaseUrl}/projects`),
-        fetch(`${(window as any).apiBaseUrl}/employees`)
-      ]);
+      // Check response status before parsing
+      const entriesRes = await fetch(`${(window as any).apiBaseUrl}/timeentries?employee=${currentUser}&week=${selectedWeek.toISOString()}`);
+      const projectsRes = await fetch(`${(window as any).apiBaseUrl}/projects`);
+      const employeesRes = await fetch(`${(window as any).apiBaseUrl}/employees`);
       
-      // No status checking
+      if (!entriesRes.ok) {
+        const errorData = await entriesRes.json().catch(() => ({ error: 'Failed to fetch time entries' }));
+        throw new Error(errorData.error || `Failed to load entries: ${entriesRes.status}`);
+      }
+      
+      if (!projectsRes.ok) {
+        throw new Error('Failed to load projects');
+      }
+      
+      if (!employeesRes.ok) {
+        throw new Error('Failed to load employees');
+      }
+      
       const entries = await entriesRes.json();
       const projectData = await projectsRes.json();
       const employeeData = await employeesRes.json();
       
-      setTimeEntries(entries);
-      setProjects(projectData);
-      setEmployees(employeeData);
+      console.log(`Loaded ${entries ? entries.length : 0} entries for week ${selectedWeek.toISOString()}`);
+      console.log('Entries:', entries);
       
-  
-      const hours = entries.reduce((sum: number, entry: any) => {
+      setTimeEntries(entries || []);
+      setProjects(projectData || []);
+      setEmployees(employeeData || []);
+      
+      // Calculate total hours
+      const hours = (entries || []).reduce((sum: number, entry: any) => {
         return sum + calculateEntryHours(entry.startTime, entry.endTime);
       }, 0);
       setTotalHours(hours);
@@ -88,7 +101,6 @@ const App: React.FC = () => {
       (window as any).globalState.timeEntries = entries;
       
     } catch (err: any) {
-     
       setError('Failed to load data: ' + err.message);
       console.error('Load error:', err);
     } finally {
@@ -130,25 +142,46 @@ const App: React.FC = () => {
   
 
   const handleNewTimeEntry = async (entryData: any) => {
-    try {
+    setError(''); // Clear any previous errors
  
-      const response = await fetch(`${(window as any).apiBaseUrl}/timeentries`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...entryData,
-          employeeId: currentUser
-        })
-      });
+    const response = await fetch(`${(window as any).apiBaseUrl}/timeentries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...entryData,
+        employeeId: currentUser
+      })
+    });
+    
+    if (response.ok) {
+      const result = await response.json();
       
-      if (response.ok) {
-        loadData(); // Reload all data instead of updating state
-        loadOvertimeData(); // Reload overtime data
+      // Check if the new entry's date is in the currently selected week
+      const entryDate = new Date(entryData.startTime);
+      const weekStart = new Date(selectedWeek.getFullYear(), selectedWeek.getMonth(), selectedWeek.getDate() - selectedWeek.getDay());
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekEnd.getDate() + 6);
+      weekEnd.setHours(23, 59, 59, 999);
+      
+      const isInCurrentWeek = entryDate >= weekStart && entryDate <= weekEnd;
+      
+      // Clear form and reload data
+      await loadData(); // Reload all data instead of updating state
+      await loadOvertimeData(); // Reload overtime data
+      
+      if (isInCurrentWeek) {
+        setError(''); // Clear any errors on success if entry is visible
       } else {
-        setError('Failed to create time entry');
+        // Entry was created but is in a different week - show informative message
+        setError(`✅ Entry created successfully! Note: This entry is for ${entryDate.toLocaleDateString()}, which is outside the currently selected week. Please select the correct week to view it.`);
       }
-    } catch (err: any) {
-      setError(err.message);
+    } else {
+      // Get error message from response
+      const errorData = await response.json().catch(() => ({ error: 'Failed to create time entry' }));
+      const errorMessage = errorData.error || `Failed to create time entry (${response.status})`;
+      setError(errorMessage);
+      // Throw error so form can catch it and not clear
+      throw new Error(errorMessage);
     }
   };
   
@@ -319,9 +352,17 @@ const App: React.FC = () => {
       </div>
       
       <div style={styles.section}>
-        <h3>Time Entries</h3>
+        <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px'}}>
+          <h3 style={{margin: 0}}>Time Entries</h3>
+          <div style={{fontSize: '12px', color: '#666', fontStyle: 'italic'}}>
+            Showing {timeEntries.length} {timeEntries.length === 1 ? 'entry' : 'entries'} for selected week
+          </div>
+        </div>
         {timeEntries.length === 0 ? (
-          <p style={{fontStyle: 'italic', color: '#666'}}>No time entries for this week</p>
+          <div style={{padding: '20px', textAlign: 'center'}}>
+            <p style={{fontStyle: 'italic', color: '#666', marginBottom: '10px'}}>No time entries for this week</p>
+            <p style={{fontSize: '12px', color: '#999'}}>Try navigating to a different week using the Previous/Next Week buttons above</p>
+          </div>
         ) : (
           <TimeEntryList 
             entries={timeEntries}

@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 
 
 interface TimeEntryFormProps {
-  onSubmit: (data: any) => void;
+  onSubmit: (data: any) => Promise<void>;
   projects: any[];
   currentUser: string;
 }
@@ -40,7 +40,7 @@ const TimeEntryForm: React.FC<TimeEntryFormProps> = ({ onSubmit, projects, curre
   };
   
   // Event handler with side effects
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (!validateForm()) {
@@ -49,13 +49,22 @@ const TimeEntryForm: React.FC<TimeEntryFormProps> = ({ onSubmit, projects, curre
       return;
     }
     
-   
+    // Validate that end time is after start time
     const startDateTime = new Date(`${startDate}T${startTime}`);
     const endDateTime = new Date(`${endDate}T${endTime}`);
     
+    if (isNaN(startDateTime.getTime()) || isNaN(endDateTime.getTime())) {
+      setErrors({ ...errors, startDate: 'Invalid date format', endDate: 'Invalid date format' });
+      return;
+    }
+    
+    if (endDateTime <= startDateTime) {
+      setErrors({ ...errors, endTime: 'End time must be after start time' });
+      return;
+    }
+    
     // Business logic in presentation layer!
     const hours = (endDateTime.getTime() - startDateTime.getTime()) / (1000 * 60 * 60);
-    
 
     const entryData = {
       projectId: projectId,
@@ -66,17 +75,23 @@ const TimeEntryForm: React.FC<TimeEntryFormProps> = ({ onSubmit, projects, curre
       status: 'draft'
     };
     
-    onSubmit(entryData);
-    
-   
-    setProjectId('');
-    setStartDate('');
-    setStartTime('');
-    setEndDate('');
-    setEndTime('');
-    setDescription('');
-    setIsBillable(true);
-    setErrors({});
+    // Call onSubmit and wait for it to complete before clearing form
+    try {
+      await onSubmit(entryData);
+      
+      // Only clear form if submission was successful
+      setProjectId('');
+      setStartDate('');
+      setStartTime('');
+      setEndDate('');
+      setEndTime('');
+      setDescription('');
+      setIsBillable(true);
+      setErrors({});
+    } catch (error) {
+      // Don't clear form on error - let user fix and retry
+      console.error('Form submission error:', error);
+    }
   };
   
   

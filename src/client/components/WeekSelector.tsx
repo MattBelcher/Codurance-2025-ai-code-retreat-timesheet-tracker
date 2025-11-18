@@ -111,6 +111,14 @@ const WeekSelector: React.FC<WeekSelectorProps> = ({
         >
           Next Week →
         </button>
+        
+        <button 
+          style={{...styles.navButton, backgroundColor: '#17a2b8', marginLeft: '10px'}}
+          onClick={() => onChange(new Date())}
+          title="Jump to current week"
+        >
+          Today
+        </button>
       </div>
       
       <div style={styles.submitSection}>

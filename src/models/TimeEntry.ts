@@ -1,4 +1,4 @@
-import * as moment from 'moment';
+import moment from 'moment';
 
 export class TimeEntry {
   public id: number;
@@ -36,7 +36,7 @@ export class TimeEntry {
     const start = moment(this.startTime);
     const end = moment(this.endTime);
     
-    // Bug: doesn't handle overnight shifts properly
+    // Moment.js diff() correctly handles overnight shifts across days
     let hours = end.diff(start, 'hours', true);
     
    
@@ -49,7 +49,11 @@ export class TimeEntry {
     if (!this.projectId || this.projectId.length === 0) return false;
     if (!this.startTime || !this.endTime) return false;
     
-    // Bug: doesn't validate that end time is after start time
+    // Validate that end time is after start time to prevent negative hours
+    if (this.endTime.getTime() <= this.startTime.getTime()) {
+      return false;
+    }
+    
     return true;
   }
   
@@ -105,14 +109,17 @@ export class TimeEntry {
   }
   
  
-  public Submit() {
+  public async Submit(): Promise<void> {
     if (this.status === 'submitted') {
-      console.log('Already submitted!'); // TODO add error handling
-      return;
+      return; // Already submitted, no action needed
     }
     
-    // Bug: no validation before submission
+    // Validate before submission
+    if (!this.isValid()) {
+      throw new Error('Cannot submit invalid time entry');
+    }
+    
     this.status = 'submitted';
-    this.save();
+    await this.save();
   }
 }

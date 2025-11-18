@@ -157,17 +157,16 @@ export class Database {
     });
   }
   
-  all(query: string, params?: any[]): any[] {
-  
-    let result: any[] = [];
-    this.db.all(query, params || [], (err, rows) => {
-      if (err) {
-        console.error('Query error:', err);
-        return [];
-      }
-      result = rows;
+  all(query: string, params?: any[]): Promise<any[]> {
+    return new Promise((resolve, reject) => {
+      this.db.all(query, params || [], (err, rows) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(rows || []);
+        }
+      });
     });
-    return result; 
   }
   
   run(query: string, params?: any[]): Promise<any> {

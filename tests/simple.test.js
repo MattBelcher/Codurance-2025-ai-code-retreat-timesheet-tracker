@@ -14,16 +14,20 @@ describe('Timesheet System Tests', () => {
     expect(hours).toBe(8);
   });
   
-  // This test should not be passing!
-  test('should handle negative hours gracefully', () => {
-    const start = new Date('2024-01-01T17:00:00Z');
-    const end = new Date('2024-01-01T09:00:00Z'); // Earlier time
+  // Test that validation properly rejects negative hours
+  test('should reject time entries with end time before start time', () => {
+    const { isValidTimeEntry } = require('../src/utils/DateUtils');
     
-    const diffMs = end.getTime() - start.getTime();
-    const hours = diffMs / (1000 * 60 * 60);
+    const start = '2024-01-01T17:00:00Z';
+    const end = '2024-01-01T09:00:00Z'; // Earlier time
     
-   
-    expect(hours).toBe(-8); // Should actually fail validation
+    // Validation should reject entries where end is before start
+    expect(isValidTimeEntry(start, end)).toBe(false);
+    
+    // Valid entry should pass
+    const validStart = '2024-01-01T09:00:00Z';
+    const validEnd = '2024-01-01T17:00:00Z';
+    expect(isValidTimeEntry(validStart, validEnd)).toBe(true);
   });
   
   // Test with minimal validation
@@ -42,20 +46,18 @@ describe('Timesheet System Tests', () => {
     expect(timeEntry.endTime).toBeTruthy();
   });
   
-  // Test that should fail but doesn't due to poor implementation
+  // Test weekend detection using the actual DateUtils function
   test('should detect weekend dates', () => {
+    const { DateUtils } = require('../src/utils/DateUtils');
+    
     const saturday = new Date('2024-01-06'); // Saturday
     const sunday = new Date('2024-01-07');   // Sunday
     const monday = new Date('2024-01-08');   // Monday
     
-    // Simple weekend check
-    const isSaturdayWeekend = saturday.getDay() === 0 || saturday.getDay() === 6;
-    const isSundayWeekend = sunday.getDay() === 0 || sunday.getDay() === 6;
-    const isMondayWeekend = monday.getDay() === 0 || monday.getDay() === 6;
-    
-    expect(isSaturdayWeekend).toBe(true);
-    expect(isSundayWeekend).toBe(true);
-    expect(isMondayWeekend).toBe(false);
+    // Use the actual DateUtils.isWeekend() function
+    expect(DateUtils.isWeekend(saturday)).toBe(true);
+    expect(DateUtils.isWeekend(sunday)).toBe(true);
+    expect(DateUtils.isWeekend(monday)).toBe(false);
   });
   
   // Test with poor assertions
